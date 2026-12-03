@@ -1,0 +1,13 @@
+local.properties
+.gradle/
+.kotlin/
+.idea/
+**/build/
+*.jks
+*.keystore
+captures/
+
+backend/.env
+backend/node_modules/
+backend/dist/
+backend/runtime/

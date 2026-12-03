@@ -1,0 +1,1 @@
+<resources><style name="StudioTheme" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:windowLightStatusBar">true</item><item name="android:colorAccent">#953F26</item></style></resources>

@@ -1,0 +1,257 @@
+openapi: 3.0.3
+info:
+  title: Tamil Voice Studio speech proxy
+  version: 1.2.0
+  description: HTTPS speech API for Gemini or development mock. The included backend serves 24 kHz PCM WAV.
+servers:
+  - url: https://speech.example.org/api/v1/
+security:
+  - userAccessToken: []
+paths:
+  /voices:
+    get:
+      operationId: listVoices
+      responses:
+        '200':
+          description: Current catalog of authorized voices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [voices]
+                properties:
+                  voices: {type: array, items: {$ref: '#/components/schemas/Voice'}}
+  /speech/generate:
+    post:
+      operationId: generate
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SpeechRequest'}
+      responses:
+        '202':
+          description: Accepted or previously created job
+          content:
+            application/json:
+              schema: {type: object, required: [id], properties: {id: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}}}
+        '429': {description: Rate limited}
+  /speech/{id}/status:
+    parameters: [{$ref: '#/components/parameters/JobId'}]
+    get:
+      operationId: status
+      responses:
+        '200':
+          description: Job state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [queued, running, ready, failed, cancelled]}
+                  progress: {type: integer}
+                  errorCode: {type: string, nullable: true}
+  /speech/{id}/download:
+    parameters: [{$ref: '#/components/parameters/JobId'}]
+    get:
+      operationId: download
+      responses:
+        '200':
+          description: Same-origin audio bytes
+          content:
+            audio/wav: {schema: {type: string, format: binary}}
+  /speech/{id}:
+    parameters: [{$ref: '#/components/parameters/JobId'}]
+    delete:
+      operationId: cancel
+      responses:
+        '204': {description: Cancellation accepted}
+  /capabilities:
+    get:
+      operationId: serviceCapabilities
+      responses:
+        '200':
+          description: Configured provider and replication availability
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider: {type: string, enum: [mock, google-gemini]}
+                  voiceReplicationAvailable: {type: boolean}
+                  reason: {type: string, nullable: true}
+                  sampleRates: {type: array, items: {type: integer}}
+  /replicated-voices:
+    get:
+      operationId: listReplicas
+      responses:
+        '200':
+          description: Replicated voices owned by the authenticated user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  voices: {type: array, items: {$ref: '#/components/schemas/Replica'}}
+    post:
+      operationId: createReplica
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, consentConfirmed, referenceWav, consentWav]
+              properties:
+                name: {type: string, maxLength: 80}
+                consentConfirmed: {type: boolean, enum: [true]}
+                referenceWav: {type: string, format: byte}
+                consentWav: {type: string, format: byte}
+      responses:
+        '202': {description: Verification queued}
+        '403': {description: Replication unavailable}
+        '413': {description: Upload too large}
+        '422': {description: Invalid sample or missing consent}
+  /replicated-voices/{id}:
+    parameters: [{$ref: '#/components/parameters/JobId'}]
+    get:
+      operationId: replicaStatus
+      responses:
+        '200':
+          description: Requested replica
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Replica'}
+        '404': {description: Voice unavailable}
+    patch:
+      operationId: disableReplica
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [enabled], properties: {enabled: {type: boolean, enum: [false]}}}
+      responses:
+        '204': {description: Replica disabled}
+        '409': {description: Invalid state transition}
+    delete:
+      operationId: deleteReplica
+      responses:
+        '204': {description: Replica removed from the provider and local catalog}
+        '404': {description: Voice unavailable}
+        '409': {description: Replica is processing}
+        '502': {description: Provider deletion failed, retry is possible}
+  /pronunciation-dictionary:
+    get:
+      operationId: readUserDictionary
+      responses:
+        '200': {description: Current user dictionary and version, content: {application/json: {schema: {$ref: '#/components/schemas/Dictionary'}}}}
+    put:
+      operationId: replaceUserDictionary
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Dictionary'}}
+      responses:
+        '200': {description: Saved dictionary and new version}
+        '409': {description: Stale dictionary version}
+  /pronunciation-dictionary/{projectId}:
+    parameters:
+      - {name: projectId, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: readProjectDictionary
+      responses:
+        '200': {description: User-scoped project dictionary and version, content: {application/json: {schema: {$ref: '#/components/schemas/Dictionary'}}}}
+    put:
+      operationId: replaceProjectDictionary
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/Dictionary'}}
+      responses:
+        '200': {description: Saved dictionary and new version}
+        '409': {description: Stale dictionary version}
+  /account-data:
+    delete:
+      operationId: deleteUserData
+      parameters:
+        - {name: Confirm-Account-Data-Deletion, in: header, required: true, schema: {type: string, enum: ['true']}}
+      responses:
+        '204': {description: Speech jobs, audio, replicas and dictionaries removed}
+        '400': {description: Authentication configuration or explicit confirmation missing}
+        '409': {description: A replica operation is still processing}
+components:
+  securitySchemes:
+    userAccessToken: {type: http, scheme: bearer, description: User session issued and validated by your identity provider}
+  parameters:
+    JobId: {name: id, in: path, required: true, schema: {type: string}}
+  schemas:
+    Replica:
+      type: object
+      required: [id, name, status, consentConfirmedAt]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        status: {type: string, enum: [processing, ready, failed, disabled, deleting]}
+        consentConfirmedAt: {type: string, format: date-time}
+        tamilQuality: {type: string}
+        errorCode: {type: string, nullable: true}
+    Dictionary:
+      type: object
+      required: [version, rules]
+      properties:
+        version: {type: integer}
+        rules:
+          type: array
+          items:
+            type: object
+            required: [source, alias]
+            properties:
+              source: {type: string}
+              alias: {type: string}
+              caseSensitive: {type: boolean}
+              wordBoundaries: {type: boolean}
+    Voice:
+      type: object
+      required: [id, name, provider, languages, capabilities]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        provider: {type: string}
+        languages: {type: array, items: {type: string}}
+        description: {type: string}
+        accent: {type: string}
+        ageStyle: {type: string}
+        limitations: {type: string}
+        tamilQuality: {type: string}
+        quality: {type: integer}
+        capabilities:
+          type: object
+          required: [formats, maxChars]
+          properties:
+            maxChars: {type: integer, minimum: 32}
+            formats: {type: array, items: {type: string, enum: [wav, mp3]}}
+            controls: {type: array, items: {type: string}}
+            emotions: {type: array, items: {type: string}}
+            styles: {type: array, items: {type: string}}
+    SpeechRequest:
+      type: object
+      required: [text, voiceId, language, outputFormat, sampleRate, expression]
+      properties:
+        text: {type: string}
+        voiceId: {type: string}
+        language: {type: string}
+        outputFormat: {type: string, enum: [wav]}
+        sampleRate: {type: integer, enum: [24000]}
+        modelId: {type: string}
+        prepared: {type: boolean}
+        expandNumbers: {type: boolean}
+        numberLanguage: {type: string, enum: [ta, en]}
+        projectId: {type: string}
+        expression:
+          type: object
+          description: Only negotiated controls are sent. The backend maps units and supported styles to the vendor.
+          additionalProperties: true
+
