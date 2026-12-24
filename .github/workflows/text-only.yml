@@ -1,0 +1,28 @@
+name: Backend plain-text regression
+on:
+  pull_request:
+    paths:
+      - 'backend/src/text.ts'
+      - 'backend/test/text-only.test.ts'
+      - '.github/workflows/text-only.yml'
+permissions:
+  contents: read
+jobs:
+  pure-text:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      - run: node --test dist/test/text-only.test.js
