@@ -52,12 +52,15 @@ function integer(n: number, ta: boolean): string {
 
 const monthEn = "January February March April May June July August September October November December".split(" ");
 const monthTa = "ஜனவரி பிப்ரவரி மார்ச் ஏப்ரல் மே ஜூன் ஜூலை ஆகஸ்ட் செப்டம்பர் அக்டோபர் நவம்பர் டிசம்பர்".split(" ");
-const numbers = /(?<![\p{L}\p{N}_])(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}:\d{2}|(?:₹\s*)?-?\d+(?:,\d+)*(?:\.\d+)?%?)(?![\p{L}\p{N}_])/gu;
+// Match a complete numeric token rather than rewriting a prefix of a timestamp,
+// version, address, or malformed date. Unsupported compound tokens stay literal.
+const numbers = /(?<![\p{L}\p{N}_.]|\d[:/-])(?:\d+(?::\d+)+|\d+(?:[-/]\d+)+|(?:₹\s*)?-?\d+(?:,\d+)*(?:\.\d+)*%?)(?![\p{L}\p{N}_]|[.:/-]\d)/gu;
 
 function expand(token: string, ta: boolean, warnings: Set<string>) {
   const value = token.trim();
   if (value.includes(":")) { warnings.add("time_format_preserved"); return token; }
-  if (/^\d+[-/]\d+[-/]\d+$/u.test(value)) {
+  if (/^\d+(?:[-/]\d+)+$/u.test(value)) {
+    if (!/^(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}\/\d{4})$/u.test(value)) { warnings.add("ambiguous_number_preserved"); return token; }
     const [first, month, last] = value.split(/[-/]/u).map(Number);
     const y = value.includes("/") ? last! : first!, d = value.includes("/") ? first! : last!, m = month!;
     const date = new Date(Date.UTC(y, m - 1, d));
@@ -66,6 +69,7 @@ function expand(token: string, ta: boolean, warnings: Set<string>) {
     }
     return `${integer(d, ta)} ${(ta ? monthTa : monthEn)[m - 1]} ${integer(y, ta)}`;
   }
+  if ((value.match(/\./gu)?.length ?? 0) > 1) { warnings.add("ambiguous_number_preserved"); return token; }
   if (value.includes(",") && !/^[₹\s-]*(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d+)?%?$/u.test(value)) {
     warnings.add("ambiguous_number_preserved"); return token;
   }
